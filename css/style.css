@@ -1,0 +1,193 @@
+/* Portfolio — design tokens, base elements and page layout. */
+
+:root {
+  --accent: #6900ff;   /* primary purple */
+  --bg: #080011;       /* background */
+  color-scheme: dark;
+}
+
+/*
+ * The whole palette is derived from --accent and --bg. It is declared on body so that a
+ * profile theme can override those two values and every surface follows.
+ */
+body {
+  --bg-2: color-mix(in srgb, var(--accent) 8%, var(--bg));
+  --bright: color-mix(in srgb, var(--accent) 80%, #fff);
+  --light: color-mix(in srgb, var(--accent) 36%, #fff);
+  --text: color-mix(in srgb, var(--accent) 15%, #fff);
+  --muted: color-mix(in srgb, var(--light) 68%, var(--bg));
+  --edge: color-mix(in srgb, var(--accent) 26%, var(--bg));
+  --glass-top: color-mix(in srgb, var(--accent) 40%, var(--bg));
+  --glass-mid: color-mix(in srgb, var(--accent) 22%, var(--bg));
+  --glass-low: color-mix(in srgb, var(--accent) 8%, var(--bg));
+  --highlight: color-mix(in srgb, var(--light) 62%, transparent);
+  --glow: color-mix(in srgb, var(--accent) 42%, transparent);
+  --line: color-mix(in srgb, var(--light) 24%, transparent);
+  --danger: #ff6b8b;
+
+  --radius: clamp(22px, 3.2vw, 52px);
+  --logo: clamp(180px, 23.6vw, 440px);
+  --rail: clamp(230px, 26.5vw, 500px);
+  --side: clamp(270px, 29.4vw, 564px);
+  --col: clamp(340px, 38.4vw, 740px);
+
+  margin: 0;
+  min-height: 100vh;
+  color: var(--text);
+  background: var(--bg);
+  font-family: "DejaVu Sans", "Bitstream Vera Sans", Verdana, "Segoe UI", system-ui, sans-serif;
+  font-size: clamp(15px, 0.4vw + 11px, 18px);
+  line-height: 1.45;
+  -webkit-tap-highlight-color: transparent;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+h1, h2, h3, p { margin: 0; }
+h1, h2, h3 { font-weight: 400; line-height: 1.2; }
+a { color: var(--light); text-decoration: none; }
+a:hover { color: var(--text); }
+button, input, textarea, select { font: inherit; color: inherit; }
+button { cursor: pointer; background: none; border: 0; padding: 0; }
+button:disabled { cursor: default; opacity: .55; }
+img { max-width: 100%; display: block; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 3px solid var(--light); outline-offset: 2px; }
+::selection { background: var(--accent); color: #fff; }
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(90deg,
+    var(--edge) 0%,
+    color-mix(in srgb, var(--edge) 72%, var(--bg)) 14%,
+    color-mix(in srgb, var(--edge) 22%, var(--bg)) 34%,
+    var(--bg) 50%,
+    color-mix(in srgb, var(--edge) 22%, var(--bg)) 66%,
+    color-mix(in srgb, var(--edge) 72%, var(--bg)) 86%,
+    var(--edge) 100%);
+}
+body[data-route="messages"] .backdrop {
+  background: linear-gradient(180deg, var(--edge) 0%, var(--bg) 48%, var(--bg) 62%, color-mix(in srgb, var(--accent) 38%, var(--bg)) 100%);
+}
+.backdrop.has-image {
+  background-image: linear-gradient(rgb(0 0 0 / .45), rgb(0 0 0 / .6)), var(--bg-image) !important;
+  background-size: cover;
+  background-position: center;
+}
+
+.boot { text-align: center; padding: 30vh 20px 0; color: var(--light); }
+.skip { position: absolute; left: -999px; top: 8px; z-index: 100; background: var(--accent); padding: 8px 14px; border-radius: 12px; }
+.skip:focus { left: 8px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---------- App shell ---------- */
+
+.rail {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: var(--rail);
+  display: flex;
+  flex-direction: column;
+  padding: 1.8vw 1.7vw;
+  gap: 14px;
+  z-index: 20;
+  pointer-events: none;
+}
+.rail > * { pointer-events: auto; }
+.logo { display: block; width: var(--logo); flex-shrink: 0; }
+.logo svg { width: 100%; height: auto; display: block; }
+
+.nav { display: flex; flex-direction: column; gap: 6px; width: min(230px, 100%); overflow-y: auto; min-height: 0; padding: 4px 3px; scrollbar-width: none; }
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: clamp(7px, 1.1vh, 11px) 18px;
+  border-radius: 999px;
+  color: var(--light);
+  position: relative;
+  transition: transform .18s ease, filter .18s ease;
+}
+.nav-item .icon { width: 1.25em; height: 1.25em; flex-shrink: 0; }
+.nav-item:hover { transform: translateX(3px); filter: brightness(1.25); }
+.nav-item[aria-current="page"] { color: var(--text); }
+.badge {
+  margin-left: auto;
+  min-width: 1.6em;
+  padding: 0 .45em;
+  border-radius: 999px;
+  background: var(--bright);
+  color: #fff;
+  font-size: .72em;
+  line-height: 1.6em;
+  text-align: center;
+  box-shadow: 0 0 10px var(--bright);
+}
+
+.side-extra { display: none; }
+
+.logout { margin-top: auto; align-self: flex-start; color: var(--light); flex-shrink: 0; transition: transform .18s ease; }
+.logout .icon { width: clamp(40px, 5.4vw, 96px); height: clamp(40px, 5.4vw, 96px); }
+.logout:hover { transform: translateX(4px); }
+
+.main { min-height: 100vh; padding: 0 clamp(16px, 3vw, 48px) 96px var(--rail); }
+.view { animation: view-in .28s ease both; }
+@keyframes view-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes rise-in { from { opacity: 0; transform: translateY(10px); } }
+
+.page { max-width: 980px; margin: 0 auto; padding-top: clamp(20px, 4vh, 56px); display: flex; flex-direction: column; gap: 18px; }
+.stack { display: flex; flex-direction: column; gap: 18px; }
+.page-title { font-size: clamp(28px, 3vw, 52px); }
+.page-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+
+.local-badge {
+  position: fixed;
+  top: 6px;
+  right: 12px;
+  z-index: 30;
+  font-size: 12px;
+  white-space: nowrap;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg) 82%, var(--accent));
+  color: var(--light);
+}
+
+.topbar, .tabbar { display: none; }
+
+/* Messages: the rail turns into the glass conversation sidebar from the mockup. */
+body[data-route="messages"] .rail {
+  width: var(--side);
+  padding: 0;
+  gap: 8px;
+  pointer-events: auto;
+  border-radius: clamp(36px, 5.2vw, 100px);
+  background: linear-gradient(180deg,
+    color-mix(in srgb, var(--accent) 66%, var(--bg)) 0%,
+    color-mix(in srgb, var(--accent) 48%, var(--bg)) 16%,
+    var(--glass-mid) 55%,
+    var(--glass-low) 100%);
+  box-shadow: inset 0 3px 2px var(--highlight), inset 0 0 34px var(--glow);
+  overflow: hidden;
+}
+body[data-route="messages"] .rail .logo { align-self: center; width: 90%; margin-top: 1.2vw; }
+body[data-route="messages"] .rail .nav { flex-direction: row; width: 100%; justify-content: space-around; padding: 2px 10px; gap: 0; flex-shrink: 0; overflow: visible; }
+body[data-route="messages"] .rail .nav-item { padding: 7px; background: none; box-shadow: none; }
+body[data-route="messages"] .rail .nav-item:hover { transform: none; }
+body[data-route="messages"] .rail .nav-item[aria-current="page"] { background: color-mix(in srgb, var(--light) 18%, transparent); }
+body[data-route="messages"] .rail .nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+body[data-route="messages"] .rail .badge { position: absolute; top: -3px; right: -5px; margin: 0; }
+body[data-route="messages"] .side-extra { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+body[data-route="messages"] .logout { margin: 0 1.2vw .8vw 0; align-self: flex-end; }
+body[data-route="messages"] .logout .icon { width: clamp(34px, 3.6vw, 68px); height: clamp(34px, 3.6vw, 68px); }
+body[data-route="messages"] .main { padding: 0 0 0 var(--side); }
+
+body[data-route="profile"] .main { padding-left: var(--rail); padding-right: var(--rail); }
+body[data-route="profile"].editing .main { padding-right: var(--rail); }
+
+body[data-route="auth"] .rail, body[data-route="auth"] .tabbar, body[data-route="auth"] .topbar { display: none; }
+body[data-route="auth"] .main { padding: 0 16px; }
