@@ -11,6 +11,6 @@
  * protects your data. NEVER put a secret key (sb_secret_...) or service_role key here.
  */
 window.PORTFOLIO_CONFIG = {
-  supabaseUrl: '',   // e.g. 'https://abcdefgh.supabase.co'
-  supabaseKey: ''    // e.g. 'sb_publishable_xxxxxxxxxxxx'
+  supabaseUrl: 'https://rsagcqrhvknlvsrqceah.supabase.co',   // e.g. 'https://rsagcqrhvknlvsrqceah.supabase.co'
+  supabaseKey: 'sb_publishable_VHv-yVrqwxzPmwtDHeUUrQ_5R7LndTi'    // e.g. 'sb_publishable_xxxxxxxxxxxx'
 };
