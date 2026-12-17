@@ -14,6 +14,12 @@
       case 'friend_accept': return { text: name + ' accepted your friend request', href: profile };
       case 'message': return { text: 'New message from ' + name, href: '#/messages/' + (n.entityId || '') };
       case 'wave': return { text: name + ' waved at you', href: profile };
+      case 'follow': return { text: name + ' started following you', href: profile };
+      case 'group_add': return { text: name + ' added you to a group chat', href: '#/messages/' + (n.entityId || '') };
+      case 'video_like': return { text: name + ' liked your video', href: '#/v/' + (n.entityId || '') };
+      case 'video_comment': return { text: name + ' commented on your video', href: '#/v/' + (n.entityId || '') };
+      case 'verified': return { text: 'Your account was verified. You now have the check next to your name.', href: '#/profile' };
+      case 'video_removed': return { text: 'An admin removed one of your videos for breaking the rules.', href: '#/home' };
       default: return { text: 'New activity from ' + name, href: profile };
     }
   };

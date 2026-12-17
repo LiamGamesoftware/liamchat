@@ -32,6 +32,18 @@
     return icons(links);
   }
 
+  function renderVideos(config, ctx) {
+    const videos = ctx.videos || [];
+    if (!videos.length) return emptyNote(ctx, 'No videos yet. Post one from your Home page and it will show up here.');
+    return h('div', { class: 'video-grid' }, videos.slice(0, 12).map((v) => {
+      const cover = PF.safeImage(v.thumbUrl);
+      return h('a', { class: 'video-tile', href: '#/v/' + encodeURIComponent(v.id), 'aria-label': 'Watch video' + (v.caption ? ': ' + v.caption.slice(0, 80) : '') },
+        cover ? h('img', { src: cover, alt: '', loading: 'lazy' }) : h('span', { class: 'video-tile-fallback' }, PF.icon('film')),
+        h('span', { class: 'video-tile-meta' }, PF.icon('play'), PF.videos.duration(v.duration)),
+        h('span', { class: 'video-tile-meta likes' }, PF.icon('heart'), String(v.likeCount)));
+    }));
+  }
+
   function renderFriends(config, ctx) {
     if (!ctx.friends.length) {
       if (!ctx.isOwner) return null;
@@ -234,6 +246,10 @@
       label: 'Friends', icon: 'friends', unique: true, defaults: { title: 'Friends' }, render: renderFriends,
       edit: () => [h('p', { class: 'hint' }, 'Your friends appear here automatically. Choose whether others can see them in ', h('a', { href: '#/settings/privacy' }, 'Settings → Privacy'), '.')],
     },
+    videos: {
+      label: 'Videos', icon: 'film', unique: true, defaults: { title: 'Videos' }, render: renderVideos,
+      edit: () => [h('p', { class: 'hint' }, 'Videos you post on the Home page show up here automatically. Delete a video from its menu to remove it.')],
+    },
     socials: {
       label: 'Social links', icon: 'link', unique: true, defaults: { title: 'Socials', style: 'icons' }, render: renderSocials,
       edit: (config, changed, ctx) => [
@@ -258,7 +274,7 @@
     ['text', 'Text block', 'text'], ['announcement', 'Announcement', 'megaphone'], ['gallery', 'Image gallery', 'image'],
     ['embed', 'YouTube video', 'video', 'Video'], ['embed', 'TikTok video', 'video', 'TikTok'], ['embed', 'Spotify music', 'music', 'Music'],
     ['buttons', 'Custom buttons', 'button'], ['project', 'Featured project', 'project'],
-    ['socials', 'Social links', 'link'], ['friends', 'Friends', 'friends'], ['description', 'Description', 'text'],
+    ['videos', 'Videos', 'film'], ['socials', 'Social links', 'link'], ['friends', 'Friends', 'friends'], ['description', 'Description', 'text'],
   ];
 
   widgets.create = function (type, title) {

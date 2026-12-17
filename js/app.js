@@ -71,10 +71,11 @@
       await PF.db.init((event) => { onEvent(event).catch(PF.ui.error); });
     } catch (error) {
       document.getElementById('app').replaceChildren(h('div', { class: 'auth' }, PF.ui.logo(),
-        h('div', { class: 'auth-card glass card' }, h('h1', {}, 'Portfolio could not start'), h('p', {}, error.message),
+        h('div', { class: 'auth-card glass card' }, h('h1', {}, PF.appName + ' could not start'), h('p', {}, error.message),
           PF.ui.button('Try again', () => location.reload()))));
       return;
     }
+    document.body.dataset.mode = PF.db.mode;
     PF.nav.mount();
     await PF.nav.render();
     app.refreshBadges();

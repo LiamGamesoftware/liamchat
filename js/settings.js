@@ -126,7 +126,7 @@
     async notifications() {
       const settings = await PF.db.getSettings();
       return [
-        h('p', { class: 'hint' }, 'Choose what creates a notification inside Portfolio.'),
+        h('p', { class: 'hint' }, 'Choose what creates a notification inside ' + PF.appName + '.'),
         h('div', {}, PF.PREFS.map(([key, label]) => toggle(label, settings[key], (on) => PF.db.updateSettings({ [key]: on })))),
       ];
     },
@@ -196,7 +196,8 @@
     const content = await panels[section](profile, cleanup);
     if (!context.alive()) return;
     root.replaceChildren(h('div', { class: 'page', style: { 'max-width': '720px' } },
-      h('h1', { class: 'page-title fade-text' }, 'Settings'),
+      h('div', { class: 'page-head' }, h('h1', { class: 'page-title fade-text' }, 'Settings'),
+        PF.me && PF.me.isAdmin ? PF.ui.button('Admin console', () => PF.nav.go('admin'), { icon: 'shield', class: 'small' }) : null),
       h('nav', { class: 'tabs', 'aria-label': 'Settings sections' }, SECTIONS.map(([id, label]) =>
         h('a', { href: '#/settings/' + id, 'aria-current': id === section ? 'page' : undefined }, label))),
       h('section', { class: 'glass card list-editor' }, h('h2', { class: 'fade-text' }, SECTIONS.find(([id]) => id === section)[1]), content)));

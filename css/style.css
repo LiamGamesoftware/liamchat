@@ -98,7 +98,7 @@ body[data-route="messages"] .backdrop {
 }
 .rail > * { pointer-events: auto; }
 .logo { display: block; width: var(--logo); flex-shrink: 0; }
-.logo svg { width: 100%; height: auto; display: block; }
+.logo img { width: 100%; height: auto; display: block; user-select: none; }
 
 .nav { display: flex; flex-direction: column; gap: 6px; width: min(230px, 100%); overflow-y: auto; min-height: 0; padding: 4px 3px; scrollbar-width: none; }
 .nav-item {

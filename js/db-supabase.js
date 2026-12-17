@@ -10,6 +10,7 @@
   const LIB_HASH = 'sha384-A97u3Qnt9GZHURO9YJZRe7VQgGUeFzcv6I1oIGnUTxQrCxnpQMwR0/G8F2zt9abZ';
   const PUBLIC_BUCKET = 'public-media';
   const PRIVATE_BUCKET = 'attachments';
+  const VIDEO_BUCKET = 'videos';
 
   function loadLibrary() {
     if (window.supabase) return Promise.resolve();
@@ -24,8 +25,12 @@
   const toProfile = (row) => row && ({
     id: row.id, username: row.username, displayName: row.display_name, avatarUrl: row.avatar_url || '',
     visibility: row.visibility, allowRequests: row.allow_requests, allowMessages: row.allow_messages,
-    showFriends: row.show_friends, discoverable: row.discoverable, friendCount: row.friend_count, createdAt: row.created_at,
+    showFriends: row.show_friends, discoverable: row.discoverable, friendCount: row.friend_count, followerCount: row.follower_count || 0,
+    followingCount: row.following_count || 0, verified: Boolean(row.is_verified), isAdmin: Boolean(row.is_admin), banned: Boolean(row.banned),
+    createdAt: row.created_at,
   });
+  /** Old content can mention people whose accounts are suspended (their profiles are hidden): show a stand-in. */
+  const toProfileOrGhost = (row) => toProfile(row) || PF.GHOST;
 
   const PROFILE_COLUMNS = {
     username: 'username', displayName: 'display_name', avatarUrl: 'avatar_url', visibility: 'visibility',
@@ -38,6 +43,7 @@
   const FRIENDLY = [
     [/duplicate key.*username|profiles_username_key/i, 'That username is taken.'],
     [/invalid login credentials/i, 'Wrong email or password.'],
+    [/user is banned|banned/i, 'This account has been suspended.'],
     [/email not confirmed/i, 'Please confirm your email address first (check your inbox).'],
     [/relation .* does not exist|could not find the (table|function)|schema cache/i, 'The database is not set up yet. Run database/schema.sql and database/policies.sql in Supabase.'],
     [/row-level security/i, 'You are not allowed to do that.'],
@@ -80,6 +86,19 @@
 
     async function profilesByQuery(build) {
       return check(await build(client.from('profiles').select('*'))).map(toProfile);
+    }
+
+    const videoPrefix = () => config.url + '/storage/v1/object/public/' + VIDEO_BUCKET + '/';
+    const toVideo = (row, liked) => ({
+      id: row.id, ownerId: row.owner_id, owner: toProfileOrGhost(row.owner), caption: row.caption,
+      url: videoPrefix() + row.video_path, thumbUrl: row.thumb_path ? videoPrefix() + row.thumb_path : '',
+      mime: row.mime_type, sizeBytes: row.size_bytes, duration: Number(row.duration_seconds), likeCount: row.like_count,
+      commentCount: row.comment_count, liked: Boolean(liked), createdAt: row.created_at,
+    });
+    /** Which of these videos did I like? (The database only ever shows people their own likes.) */
+    async function likedIds(videoIds) {
+      if (!videoIds.length) return new Set();
+      return new Set(check(await client.from('video_likes').select('video_id').in('video_id', videoIds)).map((r) => r.video_id));
     }
 
     const extensionFor = (type) => ({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' }[type] || 'bin');
@@ -135,6 +154,12 @@
           const removed = check(await client.storage.from(PUBLIC_BUCKET).remove(files.map((f) => id + '/' + f.name)));
           if (!removed.length) break;
         }
+        for (;;) {
+          const clips = check(await client.storage.from(VIDEO_BUCKET).list(id, { limit: 100 }));
+          if (!clips.length) break;
+          const removed = check(await client.storage.from(VIDEO_BUCKET).remove(clips.map((f) => id + '/' + f.name)));
+          if (!removed.length) break;
+        }
         const sent = check(await client.from('messages').select('attachment_path').eq('sender_id', id).not('attachment_path', 'is', null));
         if (sent.length) check(await client.storage.from(PRIVATE_BUCKET).remove(sent.map((m) => m.attachment_path)));
         await rpc('delete_my_account');
@@ -160,6 +185,10 @@
         return Object.fromEntries(Object.entries(SETTING_COLUMNS).map(([k, column]) => [k, row[column]]));
       },
       async updateSettings(patch) { check(await client.from('user_settings').update(toColumns(patch, SETTING_COLUMNS)).eq('user_id', requireMe())); },
+      async getMyBan() {
+        const row = check(await client.from('account_bans').select('reason, created_at').eq('user_id', requireMe()).maybeSingle());
+        return row ? { reason: row.reason, createdAt: row.created_at } : null;
+      },
 
       async searchProfiles(query) {
         const id = requireMe();
@@ -217,7 +246,7 @@
         const rows = check(await client.from('friend_requests')
           .select('id, created_at, sender_id, receiver_id, sender:profiles!friend_requests_sender_id_fkey(*), receiver:profiles!friend_requests_receiver_id_fkey(*)')
           .order('created_at', { ascending: false }));
-        const shape = (row, key) => ({ id: row.id, createdAt: row.created_at, profile: toProfile(row[key]) });
+        const shape = (row, key) => ({ id: row.id, createdAt: row.created_at, profile: toProfileOrGhost(row[key]) });
         return {
           incoming: rows.filter((r) => r.receiver_id === id).map((r) => shape(r, 'sender')),
           outgoing: rows.filter((r) => r.sender_id === id).map((r) => shape(r, 'receiver')),
@@ -229,27 +258,58 @@
       async removeFriend(userId) { await rpc('remove_friend', { other: userId }); },
       async wave(userId) { await rpc('send_wave', { target: userId }); },
 
-      /* ---------- Messages ---------- */
+      /* ---------- Following ---------- */
+      async follow(userId) { await rpc('follow', { target: userId }); },
+      async unfollow(userId) { await rpc('unfollow', { target: userId }); },
+      async isFollowing(userId) {
+        const row = check(await client.from('follows').select('followee_id').eq('follower_id', requireMe()).eq('followee_id', userId).maybeSingle());
+        return Boolean(row);
+      },
+      async getFollowers(userId) { return (await rpc('followers_of', { owner: userId })).map(toProfile); },
+      async getFollowing(userId) { return (await rpc('following_of', { owner: userId })).map(toProfile); },
+
+      /* ---------- Messages: direct chats and groups ---------- */
       async getConversations() {
+        const id = requireMe();
         const rows = await rpc('my_conversations');
-        return rows.map((row) => ({
-          id: row.id,
-          other: toProfile(row.other),
-          unread: Number(row.unread),
-          lastMessage: row.last_message && {
-            body: row.last_message.body, createdAt: row.last_message.created_at, senderId: row.last_message.sender_id,
-            attachmentName: row.last_message.attachment_name || '',
-          },
-        }));
+        return rows.map((row) => {
+          const members = (row.members || []).map((m) => ({ ...toProfile(m), role: m.role }));
+          const last = row.last_message;
+          return {
+            id: row.id, kind: row.kind, name: row.name, myRole: row.my_role, members,
+            other: row.kind === 'direct' ? members.find((m) => m.id !== id) || PF.GHOST : null,
+            unread: Number(row.unread),
+            lastMessage: last && { body: last.body, createdAt: last.created_at, senderId: last.sender_id, kind: last.kind, attachmentName: last.attachment_name || '' },
+            sortKey: last ? last.created_at : '',
+          };
+        });
       },
       async openConversation(userId) { return rpc('get_or_create_conversation', { other: userId }); },
+      async createGroup(name, memberIds) { return rpc('create_group', { group_name: name, members: memberIds }); },
+      async addGroupMembers(conversationId, memberIds) { await rpc('add_group_members', { conversation: conversationId, members: memberIds }); },
+      async removeGroupMember(conversationId, userId) { await rpc('remove_group_member', { conversation: conversationId, member: userId }); },
+      async leaveGroup(conversationId) { await rpc('leave_group', { conversation: conversationId }); },
+      async renameGroup(conversationId, name) { await rpc('rename_group', { conversation: conversationId, new_name: name }); },
+      async deleteGroup(conversationId) {
+        const id = requireMe();
+        // Take down the files I sent in it; other people's files become unreachable once the group is gone.
+        const mine = check(await client.from('messages').select('attachment_path').eq('conversation_id', conversationId).eq('sender_id', id).not('attachment_path', 'is', null));
+        await rpc('delete_group', { conversation: conversationId });
+        if (mine.length) await client.storage.from(PRIVATE_BUCKET).remove(mine.map((m) => m.attachment_path));
+      },
+      async deleteChat(conversationId) { await rpc('delete_chat', { conversation: conversationId }); },
+      async deleteMessage(messageId) {
+        const gone = check(await client.from('messages').delete().eq('id', messageId).select('attachment_path'));
+        if (!gone.length) throw new Error('You can only delete your own messages.');
+        if (gone[0].attachment_path) await client.storage.from(PRIVATE_BUCKET).remove([gone[0].attachment_path]);
+      },
       async getMessages(conversationId) {
         const rows = check(await client.from('messages').select('*').eq('conversation_id', conversationId).order('created_at', { ascending: false }).limit(200)).reverse();
         const paths = rows.filter((m) => m.attachment_path).map((m) => m.attachment_path);
         const signed = paths.length ? check(await client.storage.from(PRIVATE_BUCKET).createSignedUrls(paths, 3600)) : [];
         const urls = new Map(signed.map((s) => [s.path, s.signedUrl]));
         return rows.map((m) => ({
-          id: m.id, senderId: m.sender_id, body: m.body, createdAt: m.created_at,
+          id: m.id, senderId: m.sender_id, kind: m.kind, body: m.body, createdAt: m.created_at,
           attachment: m.attachment_path ? { name: m.attachment_name, type: m.attachment_type, url: urls.get(m.attachment_path) || '' } : null,
         }));
       },
@@ -273,17 +333,114 @@
       },
       async markRead(conversationId) { await rpc('mark_conversation_read', { conversation: conversationId }); },
 
+      /* ---------- Videos ---------- */
+      async postVideo({ file, caption, duration, thumb }) {
+        const id = requireMe();
+        if (!PF.VIDEO_TYPES.includes(file.type)) throw new Error('Please choose an MP4, WebM or MOV video.');
+        if (file.size > PF.LIMITS.videoBytes) throw new Error('Videos must be ' + Math.round(PF.LIMITS.videoBytes / 1048576) + ' MB or smaller.');
+        if (!(duration > 0) || duration > PF.LIMITS.videoSeconds) throw new Error('Videos can be up to ' + PF.LIMITS.videoSeconds / 60 + ' minutes long.');
+        const base = id + '/' + PF.uid();
+        const videoPath = base + '.' + ({ 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov' }[file.type]);
+        let thumbPath = null;
+        check(await client.storage.from(VIDEO_BUCKET).upload(videoPath, file, { contentType: file.type, cacheControl: '31536000' }));
+        if (thumb) {
+          const cover = await client.storage.from(VIDEO_BUCKET).upload(base + '-cover.jpg', thumb, { contentType: 'image/jpeg', cacheControl: '31536000' });
+          if (!cover.error) thumbPath = base + '-cover.jpg'; // a missing cover picture is not worth failing the post
+        }
+        const result = await client.from('videos').insert({
+          owner_id: id, caption: String(caption || '').trim().slice(0, PF.LIMITS.caption), video_path: videoPath, thumb_path: thumbPath,
+          mime_type: file.type, size_bytes: file.size, duration_seconds: Math.round(duration * 100) / 100,
+        }).select('*, owner:profiles!videos_owner_id_fkey(*)').single();
+        if (result.error) await client.storage.from(VIDEO_BUCKET).remove([videoPath, thumbPath].filter(Boolean));
+        return toVideo(check(result), false);
+      },
+      async getVideoFeed(tab, before, maxRows) {
+        const rows = await rpc('video_feed', { tab, before: before || null, max_rows: maxRows || 8 });
+        return rows.map((row) => toVideo({ ...row.video, owner: row.owner }, row.liked));
+      },
+      async getVideo(id) {
+        const row = check(await client.from('videos').select('*, owner:profiles!videos_owner_id_fkey(*)').eq('id', id).maybeSingle());
+        return row ? toVideo(row, (await likedIds([id])).has(id)) : null;
+      },
+      async getUserVideos(ownerId) {
+        const rows = check(await client.from('videos').select('*, owner:profiles!videos_owner_id_fkey(*)').eq('owner_id', ownerId).order('created_at', { ascending: false }).limit(60));
+        const liked = await likedIds(rows.map((r) => r.id));
+        return rows.map((row) => toVideo(row, liked.has(row.id)));
+      },
+      async likeVideo(id, liked) { return rpc('set_video_like', { video: id, liked }); },
+      async getComments(videoId) {
+        const rows = check(await client.from('video_comments').select('id, video_id, user_id, body, created_at, author:profiles!video_comments_user_id_fkey(*)')
+          .eq('video_id', videoId).order('created_at', { ascending: false }).limit(200)).reverse();
+        return rows.map((c) => ({ id: c.id, videoId: c.video_id, userId: c.user_id, author: toProfileOrGhost(c.author), body: c.body, createdAt: c.created_at }));
+      },
+      async addComment(videoId, body) {
+        const text = String(body || '').trim();
+        if (!text) throw new Error('Write something first.');
+        if (text.length > PF.LIMITS.comment) throw new Error('Comments can be up to ' + PF.LIMITS.comment + ' characters.');
+        check(await client.from('video_comments').insert({ video_id: videoId, user_id: requireMe(), body: text }));
+      },
+      async deleteComment(commentId) { check(await client.from('video_comments').delete().eq('id', commentId)); },
+      async deleteVideo(id) {
+        const gone = check(await client.from('videos').delete().eq('id', id).eq('owner_id', requireMe()).select('video_path, thumb_path'));
+        if (!gone.length) throw new Error('Video not found.');
+        await client.storage.from(VIDEO_BUCKET).remove([gone[0].video_path, gone[0].thumb_path].filter(Boolean));
+      },
+
+      /* ---------- Reports and admin tools (the database refuses all of these for anyone who is not an admin) ---------- */
+      async report({ userId, videoId, reason, details }) {
+        await rpc('report_content', { target: userId, reason, video: videoId || null, details: String(details || '').slice(0, PF.LIMITS.reportDetails) });
+      },
+      async getNotice() {
+        const row = check(await client.from('site_notice').select('body, updated_at').maybeSingle());
+        return { body: row?.body || '', updatedAt: row?.updated_at || '' };
+      },
+      async adminStats() {
+        const s = await rpc('admin_stats');
+        return { users: s.users, banned: s.banned, verified: s.verified, admins: s.admins, videos: s.videos, openReports: s.open_reports };
+      },
+      async adminUsers({ query, filter, limit } = {}) {
+        const rows = await rpc('admin_users', { search: query || '', filter: filter || 'all', max_rows: limit || 30 });
+        return rows.map((r) => ({ profile: toProfile(r.profile), ban: r.ban && { reason: r.ban.reason, createdAt: r.ban.created_at } }));
+      },
+      async adminSetVerified(userId, verified) { await rpc('admin_set_verified', { target: userId, verified: Boolean(verified) }); },
+      async adminBan(userId, reason) { await rpc('admin_ban', { target: userId, reason: String(reason || '').slice(0, PF.LIMITS.banReason) }); },
+      async adminUnban(userId) { await rpc('admin_unban', { target: userId }); },
+      async adminSetAdmin(userId, makeAdmin) { await rpc('admin_set_admin', { target: userId, make_admin: Boolean(makeAdmin) }); },
+      async adminRemoveVideo(videoId, reason) {
+        const paths = await rpc('admin_remove_video', { target_video: videoId, reason: String(reason || '').slice(0, PF.LIMITS.banReason) });
+        const list = paths.flatMap((p) => [p.video_path, p.thumb_path]).filter(Boolean);
+        if (list.length) await client.storage.from(VIDEO_BUCKET).remove(list);
+      },
+      async adminRemoveComment(commentId) { await rpc('admin_remove_comment', { target_comment: commentId }); },
+      async adminReports(status) {
+        const rows = await rpc('admin_reports', { report_status: status || 'open', max_rows: 100 });
+        return rows.map((r) => ({
+          id: r.report.id, reason: r.report.reason, details: r.report.details, status: r.report.status, createdAt: r.report.created_at,
+          reporter: toProfileOrGhost(r.reporter), target: toProfileOrGhost(r.target),
+          video: r.video && { id: r.video.id, caption: r.video.caption, thumbUrl: r.video.thumb_path ? videoPrefix() + r.video.thumb_path : '' },
+        }));
+      },
+      async adminResolveReport(reportId, status) { await rpc('admin_resolve_report', { report_id: reportId, new_status: status }); },
+      async adminSetNotice(body) { await rpc('admin_set_notice', { new_body: String(body || '').slice(0, PF.LIMITS.notice) }); },
+      async adminLog() {
+        const rows = await rpc('admin_activity', { max_rows: 100 });
+        return rows.map((r) => ({
+          id: r.entry.id, action: r.entry.action, detail: r.entry.detail, createdAt: r.entry.created_at,
+          admin: r.admin ? toProfileOrGhost(r.admin) : null, target: r.target ? toProfileOrGhost(r.target) : null,
+        }));
+      },
+
       /* ---------- Notifications and activity ---------- */
       async getNotifications() {
         const rows = check(await client.from('notifications').select('*, actor:profiles!notifications_actor_id_fkey(*)').order('created_at', { ascending: false }).limit(80));
-        return rows.map((n) => ({ id: n.id, type: n.type, entityId: n.entity_id, createdAt: n.created_at, read: Boolean(n.read_at), actor: toProfile(n.actor) }));
+        return rows.map((n) => ({ id: n.id, type: n.type, entityId: n.entity_id, createdAt: n.created_at, read: Boolean(n.read_at), actor: toProfileOrGhost(n.actor) }));
       },
       async markNotificationRead(id) { check(await client.from('notifications').update({ read_at: new Date().toISOString() }).eq('id', id).is('read_at', null)); },
       async markAllRead() { check(await client.from('notifications').update({ read_at: new Date().toISOString() }).eq('user_id', requireMe()).is('read_at', null)); },
       async clearRead() { check(await client.from('notifications').delete().eq('user_id', requireMe()).not('read_at', 'is', null)); },
       async getActivity() {
         const rows = check(await client.from('activity').select('id, type, created_at, actor:profiles!activity_actor_id_fkey(*)').order('created_at', { ascending: false }).limit(40));
-        return rows.map((a) => ({ id: a.id, type: a.type, createdAt: a.created_at, actor: toProfile(a.actor) }));
+        return rows.filter((a) => a.actor).map((a) => ({ id: a.id, type: a.type, createdAt: a.created_at, actor: toProfile(a.actor) }));
       },
 
       /* ---------- Media ---------- */
@@ -304,7 +461,9 @@
           this.getFriends(id), this.getConversations(), this.getNotifications(),
         ]);
         const messages = check(await client.from('messages').select('*').order('created_at'));
-        return { profile, details, settings, widgets, links, friends: friends.map((f) => f.username), conversations, messages, notifications };
+        const videos = check(await client.from('videos').select('id, caption, mime_type, size_bytes, duration_seconds, created_at').eq('owner_id', id).order('created_at'));
+        const following = await this.getFollowing(id);
+        return { profile, details, settings, widgets, links, friends: friends.map((f) => f.username), following: following.map((f) => f.username), videos, conversations, messages, notifications };
       },
     };
   };

@@ -8,7 +8,25 @@
   PF.LIMITS = {
     displayName: 40, bio: 600, message: 4000, widgets: 30, links: 20, galleryImages: 12, buttons: 12,
     imageBytes: 5 * 1024 * 1024, attachmentBytes: 10 * 1024 * 1024, localAttachmentBytes: 400 * 1024,
+    groupName: 60, groupMembers: 30, caption: 500, comment: 500, reportDetails: 500, notice: 300, banReason: 300,
+    videoBytes: 45 * 1024 * 1024, videoSeconds: 180,
   };
+
+  /** The name shown in the app (page title, headings). Change it with "appName" in config/config.js. */
+  PF.appName = String((window.PORTFOLIO_CONFIG || {}).appName || 'liamchat').trim() || 'liamchat';
+
+  /** Stands in for a person whose account is suspended or gone, wherever old content still mentions them. */
+  PF.GHOST = Object.freeze({
+    id: '', username: 'suspended', displayName: 'Suspended account', avatarUrl: '', ghost: true, verified: false, isAdmin: false,
+    banned: true, friendCount: 0, followerCount: 0, followingCount: 0, visibility: 'friends', createdAt: '',
+  });
+
+  PF.VIDEO_TYPES = ['video/mp4', 'video/webm', 'video/quicktime'];
+
+  PF.REPORT_REASONS = [
+    ['spam', 'Spam or scam'], ['harassment', 'Harassment or bullying'], ['inappropriate', 'Inappropriate content'],
+    ['impersonation', 'Pretending to be someone else'], ['other', 'Something else'],
+  ];
 
   PF.PLATFORMS = {
     youtube: 'YouTube', tiktok: 'TikTok', instagram: 'Instagram', x: 'X', discord: 'Discord', spotify: 'Spotify',
@@ -19,7 +37,7 @@
     ['friendRequests', 'Friend requests'],
     ['accepts', 'Accepted friend requests'],
     ['messages', 'New messages'],
-    ['other', 'Waves and other activity'],
+    ['other', 'Follows, videos, groups, waves and other activity'],
   ];
 
   PF.uid = function () {

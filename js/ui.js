@@ -152,17 +152,22 @@
 
   ui.empty = (text, action) => h('div', { class: 'empty' }, h('p', {}, text), action || null);
 
-  const WORDMARK = 'M104 155H199C240 155 274 189 274 230V289C274 330 240 364 199 364H152V436H104ZM151 203H199C214 203 227 216 227 232V290C227 305 214 317 199 317H179C164 317 151 305 151 290ZM368 155H390C431 155 465 189 465 230V289C465 330 431 364 390 364H368C327 364 293 330 293 289V230C293 189 327 155 368 155ZM368 203C352 203 340 215 340 231V289C340 305 352 317 368 317H389C405 317 417 305 417 289V231C417 215 405 203 389 203ZM495 155H637L636 204H547L545 364H495ZM696 86H745V155H783V204H745V364H696V204H657V155H696ZM836 364V204H798V155H837C839 115 872 86 915 86H926V131H910C893 131 882 141 880 155H924V204H878L880 365H836ZM1021 155H1043C1084 155 1118 189 1118 230V289C1118 330 1084 364 1043 364H1021C980 364 946 330 946 289V230C946 189 980 155 1021 155ZM1021 203C1005 203 993 215 993 231V289C993 305 1005 317 1021 317H1042C1058 317 1070 305 1070 289V231C1070 215 1058 203 1042 203ZM1149 72H1198V364H1149ZM1234 72H1284V134H1234ZM1234 155H1284V364H1234ZM1386 155H1408C1449 155 1483 189 1483 230V289C1483 330 1449 364 1408 364H1386C1345 364 1311 330 1311 289V230C1311 189 1345 155 1386 155ZM1386 203C1370 203 1358 215 1358 231V289C1358 305 1370 317 1386 317H1407C1423 317 1435 305 1435 289V231C1435 215 1423 203 1407 203Z';
-  let logoId = 0;
-  /** The "portfolio" wordmark, coloured by the current accent. */
+  /** The logo picture (assets/images/logo.svg). Replace that one file to change it everywhere. */
   ui.logo = function () {
-    const id = 'pf-logo-' + ++logoId;
-    const link = h('a', { class: 'logo', href: '#/home', 'aria-label': 'Portfolio home' });
-    link.innerHTML = '<svg viewBox="102 68 1386 372" aria-hidden="true"><defs><linearGradient id="' + id +
-      '" gradientUnits="userSpaceOnUse" x1="0" y1="72" x2="0" y2="436"><stop offset="0" style="stop-color:var(--accent)"/>' +
-      '<stop offset="1" style="stop-color:color-mix(in srgb, var(--accent) 65%, #b9a0e8)"/></linearGradient></defs>' +
-      '<path fill="url(#' + id + ')" stroke="var(--bright)" stroke-width="3" fill-rule="evenodd" d="' + WORDMARK + '"/></svg>';
-    return link;
+    return h('a', { class: 'logo', href: '#/home', 'aria-label': PF.appName + ' home' },
+      h('img', { src: 'assets/images/logo.svg', alt: PF.appName, draggable: false }));
+  };
+
+  /** The verified checkmark: a real icon (not a text symbol), with a text alternative for screen readers. */
+  ui.verifiedBadge = function (profile) {
+    if (!profile || !profile.verified) return null;
+    const badge = h('span', { class: 'verified', role: 'img', 'aria-label': 'Verified account', title: 'Verified account' }, PF.icon('verified'));
+    return badge;
+  };
+
+  /** A name followed by the verified checkmark, if there is one. */
+  ui.name = function (profile, className) {
+    return h('span', { class: 'name-line ' + (className || '') }, h('span', { class: 'name-text' }, profile.displayName), ui.verifiedBadge(profile));
   };
 
   /* ---------- Time ---------- */

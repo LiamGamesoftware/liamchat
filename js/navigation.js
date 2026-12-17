@@ -24,11 +24,21 @@
     else location.hash = hash;
   };
 
-  function navLinks() {
-    return ITEMS.map(([route, label, icon]) =>
-      h('a', { class: 'nav-item', href: '#/' + route, dataset: { nav: route }, title: label },
+  /** The admin link is only in the side rail (phones reach it from Settings) and only appears for admins. */
+  function navLinks(tabbar) {
+    const items = tabbar ? ITEMS : [...ITEMS, ['admin', 'Admin', 'shield']];
+    return items.map(([route, label, icon]) =>
+      h('a', { class: 'nav-item', href: '#/' + route, dataset: { nav: route }, title: label, hidden: route === 'admin' },
         PF.icon(icon), h('span', { class: 'nav-label' }, label), h('span', { class: 'badge', hidden: true, dataset: { badge: route } })));
   }
+
+  /** Who is signed in right now, including whether they are an admin. */
+  nav.refreshMe = async function () {
+    const id = PF.db.getUserId();
+    PF.me = id ? await PF.db.getProfile(id).catch(() => null) : null;
+    const admin = Boolean(PF.me && PF.me.isAdmin && !PF.me.banned);
+    document.querySelectorAll('[data-nav="admin"]').forEach((item) => { item.hidden = !admin; });
+  };
 
   function logoutButton(className) {
     const button = h('button', { type: 'button', class: className, 'aria-label': 'Log out', title: 'Log out' }, PF.icon('logout', { gradient: className === 'logout' }));
@@ -58,7 +68,7 @@
     const rail = h('aside', { class: 'rail' }, PF.ui.logo(), h('nav', { class: 'nav', 'aria-label': 'Main' }, navLinks()), sideExtra, logoutButton('logout'));
     const badge = localBadge();
     const topbar = h('header', { class: 'topbar' }, PF.ui.logo(), h('div', { class: 'right' }, localBadge(), logoutButton('icon-btn')));
-    const tabbar = h('nav', { class: 'tabbar', 'aria-label': 'Main' }, navLinks());
+    const tabbar = h('nav', { class: 'tabbar', 'aria-label': 'Main' }, navLinks(true));
     const skip = h('a', { class: 'skip', href: '#main', on: { click: (e) => { e.preventDefault(); main.focus(); } } }, 'Skip to content');
     app.replaceChildren(skip, rail, topbar, main, tabbar);
     if (badge) { badge.classList.add('floating'); app.append(badge); }
@@ -96,6 +106,8 @@
     if (name === 'u' && arg) return { view: 'profile', params: { username: arg }, route: 'profile', nav: '' };
     if (name === 'profile') return { view: 'profile', params: { edit: arg === 'edit' }, route: 'profile', nav: 'profile' };
     if (name === 'messages') return { view: 'messages', params: { conversationId: arg }, route: 'messages', nav: 'messages' };
+    if (name === 'admin') return { view: 'admin', params: { tab: arg }, route: 'admin', nav: 'admin' };
+    if (name === 'v' && arg) return { view: 'video', params: { id: arg }, route: 'video', nav: 'home' };
     if (name === 'settings') return { view: 'settings', params: { section: arg }, route: 'settings', nav: 'settings' };
     if (['home', 'explore', 'friends', 'notifications'].includes(name)) return { view: name, params: { tab: arg }, route: name, nav: name };
     return { redirect: 'home' };
@@ -124,10 +136,23 @@
     const view = h('div', { class: 'view' }, PF.ui.spinner());
     elements.main.replaceChildren(view);
     window.scrollTo(0, 0);
-    document.title = 'Portfolio';
+    document.title = PF.appName;
 
     const context = { sideExtra: elements.sideExtra, alive: () => myToken === token };
     try {
+      if (target.view !== 'auth') {
+        await nav.refreshMe();
+        if (!context.alive()) return;
+        if (PF.me && PF.me.banned) {
+          document.body.dataset.route = 'auth'; // hides the side rail and tab bar
+          await PF.mod.bannedScreen(view);
+          return;
+        }
+        if (target.route !== 'messages') {
+          const banner = await PF.mod.banner();
+          if (banner && context.alive()) elements.main.prepend(banner);
+        }
+      }
       const handlers = await PF.views[target.view](view, target.params, context);
       if (context.alive()) current.handlers = handlers || null;
       else if (handlers?.destroy) handlers.destroy();

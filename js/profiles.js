@@ -17,16 +17,20 @@
     }
     const isOwner = profile.id === me;
 
-    let details, widgets, links, friends, mutual, relations;
+    let details, widgets, links, friends, mutual, relations, userVideos;
     async function load() {
-      [details, widgets, links, friends, mutual, relations] = await Promise.all([
+      [details, widgets, links, friends, mutual, relations, userVideos] = await Promise.all([
         PF.db.getDetails(profile.id),
         PF.db.getWidgets(profile.id),
         PF.db.getSocialLinks(profile.id),
         PF.db.getFriends(profile.id),
         isOwner ? [] : PF.db.getMutualFriends(profile.id),
         isOwner ? null : PF.social.relations(),
+        PF.db.getUserVideos(profile.id),
       ]);
+      // Counts and badges can change while the page is open (someone follows you, an admin verifies you).
+      const fresh = await PF.db.getProfile(profile.id);
+      if (fresh) Object.assign(profile, { followerCount: fresh.followerCount, followingCount: fresh.followingCount, verified: fresh.verified, isAdmin: fresh.isAdmin, banned: fresh.banned, friendCount: fresh.friendCount });
     }
     await load();
     if (!context.alive()) return;
@@ -35,7 +39,7 @@
     let previewAs = 'friend';
     let drawer = null;
     let dragging = null;
-    let profileEl, actionsEl, gridEl;
+    let profileEl, actionsEl, gridEl, statsEl;
 
     /* ---------- Autosave ---------- */
     const status = h('span', { class: 'save-status', role: 'status' }, 'Changes save automatically');
@@ -63,7 +67,7 @@
     function blockContext() {
       const owner = isOwner && mode !== 'preview';
       return {
-        profile, details, friends, mutual, links, isOwner: owner,
+        profile, details, friends, mutual, links, videos: userVideos, isOwner: owner,
         setBio(value) { details.bio = value; savers.details.schedule(); redraw('description'); },
         setLinks(value) { links = value; savers.links.schedule(); redraw('socials'); },
       };
@@ -170,7 +174,7 @@
         await PF.social.message(profile);
       }));
       return [avatar, h('div', { class: 'name-pill glass' },
-        h('div', { class: 'names' }, h('h1', { class: 'fade-text' }, profile.displayName), h('span', { class: 'handle' }, '@' + profile.username)),
+        h('div', { class: 'names' }, h('h1', { class: 'fade-text' }, PF.ui.name(profile)), h('span', { class: 'handle' }, '@' + profile.username)),
         chat)];
     }
 
@@ -189,6 +193,17 @@
       profileEl.querySelector(':scope > .name-pill').replaceWith(pill);
     }
 
+    function drawStats() {
+      const stat = (number, label, onClick) => h('button', { type: 'button', class: 'stat-link', on: { click: () => PF.ui.run(null, onClick) } },
+        h('strong', {}, String(number)), h('span', {}, label));
+      const canSee = isOwner || profile.showFriends || (relations && relations.friends.has(profile.id));
+      statsEl.replaceChildren(...[
+        stat(profile.followerCount || 0, (profile.followerCount || 0) === 1 ? 'follower' : 'followers', async () => PF.social.peopleModal('Followers', await PF.db.getFollowers(profile.id), 'No followers yet.')),
+        stat(profile.followingCount || 0, 'following', async () => PF.social.peopleModal('Following', await PF.db.getFollowing(profile.id), 'Not following anyone yet.')),
+        canSee ? stat(friends.length, friends.length === 1 ? 'friend' : 'friends', async () => PF.social.peopleModal('Friends', friends, 'No friends yet.')) : null,
+      ].filter(Boolean));
+    }
+
     function drawActions() {
       const buttons = [];
       if (!isOwner) {
@@ -196,6 +211,8 @@
         if (relations.friends.has(profile.id)) {
           buttons.unshift(PF.ui.button('Wave', async () => { await PF.db.wave(profile.id); PF.ui.toast('You waved at ' + profile.displayName + '.'); }, { class: 'small', icon: 'wave' }));
         }
+        buttons.push(PF.ui.button('Report', () => PF.mod.report({ profile }), { class: 'small ghost', icon: 'flag', ariaLabel: 'Report ' + profile.displayName }));
+        if (PF.me && PF.me.isAdmin) buttons.push(PF.ui.button('Admin', () => PF.mod.userTools(profile, refresh), { class: 'small ghost', icon: 'shield', ariaLabel: 'Admin tools for ' + profile.displayName }));
       }
       actionsEl.replaceChildren(...buttons);
     }
@@ -241,7 +258,7 @@
         const value = e.target.value.trim();
         if (!value) return;
         saveProfile({ displayName: value });
-        profileEl.querySelector('.name-pill h1').textContent = value;
+        profileEl.querySelector('.name-pill .name-text').textContent = value;
       } } });
       const userInput = h('input', { value: profile.username, maxlength: '24', autocapitalize: 'none', spellcheck: 'false', on: { change: (e) => PF.ui.run(null, async () => {
         const value = e.target.value.trim().replace(/^@/, '').toLowerCase();
@@ -341,13 +358,14 @@
     function draw() {
       document.body.classList.toggle('editing', mode === 'edit');
       PF.theme.applyProfile(details?.theme);
-      document.title = profile.displayName + ' · Portfolio';
+      document.title = profile.displayName + ' · ' + PF.appName;
       const look = PF.theme.clean(details?.theme);
       const hidden = !details || (mode === 'preview' && previewAs === 'public' && profile.visibility === 'friends');
 
       gridEl = h('div', { class: 'widgets' });
       actionsEl = h('div', { class: 'profile-actions' });
-      profileEl = h('div', { class: 'profile', dataset: { card: look.card, corners: look.corners, width: look.width } }, header(), actionsEl, gridEl);
+      statsEl = h('div', { class: 'profile-stats' });
+      profileEl = h('div', { class: 'profile', dataset: { card: look.card, corners: look.corners, width: look.width } }, header(), statsEl, actionsEl, gridEl);
 
       let fab = null;
       if (isOwner && mode === 'view') {
@@ -355,6 +373,7 @@
       }
       root.replaceChildren(...[mode === 'view' ? null : editBar(), profileEl, fab].filter(Boolean));
       drawActions();
+      drawStats();
       if (hidden) {
         gridEl.append(h('section', { class: 'widget glass full' }, PF.ui.empty(`Only ${profile.displayName}’s friends can see the rest of this profile.`)));
       } else drawGrid();
