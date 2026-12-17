@@ -12,6 +12,6 @@
  */
 window.PORTFOLIO_CONFIG = {
   appName: 'liamchat',   // the name shown in the page title and headings (the logo picture is assets/images/logo.svg)
-  supabaseUrl: '',   // e.g. 'https://abcdefgh.supabase.co'
-  supabaseKey: ''    // e.g. 'sb_publishable_xxxxxxxxxxxx'
+  supabaseUrl: 'https://mdbxmdbfngzdlszgeoef.supabase.co',   // e.g. 'https://abcdefgh.supabase.co'
+  supabaseKey: 'sb_publishable_UDgOmdaKYeu1meegO26hxg_Rrp0dTur'    // e.g. 'sb_publishable_xxxxxxxxxxxx'
 };
